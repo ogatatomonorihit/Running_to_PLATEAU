@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>エアジョギング試作1</title>
+<style>
+:root{color-scheme:dark;--bg:#2b2544;--ink:#fff4e8;--soft:#d3c6dc;--field:#3d3560;--go:#ffb27a;--goink:#2a1a2c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI",Meiryo,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 380px}
+#stage{position:relative;height:100vh;overflow:hidden}
+canvas#c{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage p{position:absolute;left:16px;bottom:8px;margin:0;font-size:14px;color:#fff;text-shadow:0 1px 4px #000}
+aside{padding:24px;overflow-y:auto;height:100vh}
+h1{font-size:32px;line-height:1.15;margin:0 0 8px}
+aside p{margin:0 0 16px;color:var(--soft);font-size:15px}
+button,select,input{font:inherit;color:inherit;border:0;border-radius:8px;min-height:46px;width:100%;padding:8px 12px;background:var(--field)}
+button{cursor:pointer;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#vr{background:var(--go);color:var(--goink);font-size:20px;min-height:62px}
+#vr:disabled{background:var(--field);color:var(--soft);cursor:default;font-size:16px}
+#why{margin:8px 0 16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
+label{display:grid;grid-template-columns:8em minmax(0,1fr);align-items:center;margin-bottom:8px;font-size:15px}
+#result{background:var(--go);color:var(--goink);border-radius:8px;padding:12px 14px;margin-bottom:16px;font-weight:700}
+aside .care{border-top:1px solid #5d5385;padding-top:14px;margin-top:18px}
+@media(max-width:820px){body{display:block;height:auto}#stage{height:52vh}aside{height:auto}}
+</style></head><body>
+<div id="stage"><canvas id="c"></canvas><p>ドラッグで見回せます</p></div>
+<aside>
+<h1>エアジョギング</h1>
+<p>その場で足踏みすると、夕方の街を前へ進みます。</p>
+<div id="result" hidden></div>
+<button id="vr" disabled>VRを確認中…</button>
+<p id="why"></p>
+<div class="two"><button id="auto">自動で足踏み</button><button id="zero">記録を0に戻す</button></div>
+<label for="sens">足踏みの感度<select id="sens"><option value="0.028">低い（勝手に進むとき）</option><option value="0.016" selected>標準</option><option value="0.009">高い（反応しにくいとき）</option></select></label>
+<label for="stride">1歩で進む距離<select id="stride"><option value="0.5">0.5 m</option><option value="0.7" selected>0.7 m</option><option value="0.9">0.9 m</option><option value="1.2">1.2 m</option></select></label>
+<label for="vig">酔い対策<select id="vig"><option value="0">なし</option><option value="1">弱い</option><option value="2" selected>強い（最初はこれ）</option></select></label>
+<label for="goal">目標時間<select id="goal"><option value="5" selected>5分</option><option value="10">10分</option><option value="15">15分</option><option value="20">20分</option><option value="30">30分</option></select></label>
+<label for="kg">体重（kg）<input id="kg" type="number" inputmode="decimal" min="20" max="200" value="60"></label>
+<label for="snd">足音<select id="snd"><option value="1" selected>あり</option><option value="0">なし</option></select></label>
+<p class="care">VR中は、トリガー（素手なら指をつまむ）を1秒押し続けると一時停止と再開、3秒で終了です。部屋の境界線を必ずオンにし、足元を片付けてから始めてください。気分が悪くなったらすぐ外してください。</p>
+</aside>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+
+/* ===== 設定（このブラウザに保存） ===== */
+const KEYS=['sens','stride','vig','goal','kg','snd'];
+try{const s=JSON.parse(localStorage.getItem('airjog')||'{}');for(const k of KEYS)if(s[k]!=null){const old=$(k).value;$(k).value=s[k];if(!$(k).value)$(k).value=old}}catch(e){}
+const num=k=>parseFloat($(k).value);
+const weight=()=>Math.min(200,Math.max(20,num('kg')||60));
+for(const k of KEYS)$(k).addEventListener('change',()=>{try{localStorage.setItem('airjog',JSON.stringify(Object.fromEntries(KEYS.map(k=>[k,$(k).value]))))}catch(e){}});
+
+/* ===== 足踏みの検出 =====
+   首の付け根の高さの上下動から「山」を数える。3歩続いたら走行とみなす。 */
+class StepDetector{
+  constructor(){this.reset()}
+  reset(){this.t=null;this.run=0;this.last=-9;this.iv=[];this.amp=0;this.wave=[]}
+  push(t,y,th){                       // 戻り値：新しく数えた歩数
+    if(this.t===null||t-this.t>.3){const w=this.wave;this.reset();this.wave=w;this.t=t;this.a=this.b=this.hi=this.lo=y;this.dir=0;return 0}
+    const k=1-Math.exp(-(t-this.t)*34);this.t=t;
+    this.a+=(y-this.a)*k;this.b+=(this.a-this.b)*k;const v=this.b;let n=0;
+    if(this.dir>=0){
+      this.hi=Math.max(this.hi,v);if(this.dir===0)this.lo=Math.min(this.lo,v);
+      if(this.hi-v>th){n=this.peak(t,this.hi-this.lo,th);this.dir=-1;this.lo=v}
+    }else{this.lo=Math.min(this.lo,v);if(v-this.lo>th){this.dir=1;this.hi=v}}
+    this.wave.push([v,n>0]);if(this.wave.length>260)this.wave.shift();
+    return n;
+  }
+  peak(t,amp,th){
+    if(amp>.22){this.run=0;this.iv=[];return 0}    // しゃがみ・立ち上がりは無視
+    if(amp<th)return 0;
+    const d=t-this.last;if(d<.22)return 0;
+    this.last=t;this.amp+=(amp-this.amp)*.3;
+    if(d>1.1){this.run=1;this.iv=[];return 0}
+    this.iv.push(d);if(this.iv.length>4)this.iv.shift();
+    this.run++;return this.run===3?3:this.run>3?1:0;
+  }
+  get mean(){return this.iv.reduce((a,b)=>a+b,0)/this.iv.length}
+  cadence(t){return this.run>=3&&t-this.last<Math.max(.7,1.8*this.mean)?60/this.mean:0}
+}
+
+/* ===== 走行の状態 ===== */
+const det=new StepDetector();
+const S={d:0,v:0,time:0,steps:0,kcal:0,cad:0,paused:false,hold:0,off:[0,0]};
+function zero(){Object.assign(S,{d:0,v:0,time:0,steps:0,kcal:0,cad:0,paused:false,hold:0});det.reset();base=-1}
+function advance(t,dt,y){
+  if(S.paused){S.v=Math.max(0,S.v-3*dt);S.d+=S.v*dt;S.cad=0;return}
+  const n=det.push(t,y,num('sens'));
+  if(n){S.steps+=n;step()}
+  S.cad=det.cadence(t);
+  const goal=Math.min(4.5,num('stride')*S.cad/60);
+  // 酔いを防ぐため、加速も減速もゆっくりにする
+  S.v+=Math.max(-2*dt,Math.min(1.1*dt,goal-S.v));
+  S.d+=S.v*dt;
+  if(S.cad){S.time+=dt;const met=3.5+4.5*Math.min(1,Math.max(0,(S.cad-90)/70));S.kcal+=met*3.5*weight()/200*dt/60}
+}
+let ac=null;
+function step(){
+  if(!ac||$('snd').value==='0')return;
+  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(55,t+.08);
+  g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.1);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.11);
+}
+function wakeAudio(){try{ac=ac||new AudioContext();ac.resume()}catch(e){}}
+
+/* ===== 描画の準備 ===== */
+const cv=$('c'),gl=cv.getContext('webgl2',{antialias:true,xrCompatible:true});
+if(!gl){$('why').textContent='このブラウザでは3D表示（WebGL2）が使えません。';throw Error('WebGL2 unavailable')}
+const COMMON=`#version 300 es
+precision highp float;
+uniform vec3 uEye,uFwd;uniform float uVig,uWide;
+const vec3 SUN=vec3(-.16,.11,-.98);
+vec3 sky(vec3 d){
+  float h=max(d.y,0.),s=max(dot(normalize(vec3(d.x,0.,d.z)+1e-5),normalize(vec3(SUN.x,0.,SUN.z))),0.);
+  vec3 c=mix(vec3(.74,.50,.56),vec3(1.,.70,.45),s*s);
+  c=mix(c,vec3(.50,.42,.62),smoothstep(0.,.32,h));
+  return mix(c,vec3(.13,.17,.38),smoothstep(.2,.85,h));
+}
+vec3 comfort(vec3 c,vec3 d){
+  float a=acos(clamp(dot(d,uFwd),-1.,1.));
+  return mix(c,vec3(.07,.06,.12),smoothstep(uWide,uWide+.28,a)*uVig);
+}
+float hash(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+`;
+function prog(vs,fs){
+  const p=gl.createProgram();
+  for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,COMMON+s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name]=gl.getUniformLocation(p,a.name)}
+  return{p,u};
+}
+const P={
+sky:prog(`layout(location=0)in vec3 a;uniform mat4 uM;out vec3 d;void main(){d=a;gl_Position=uM*vec4(uEye+a*50.,1.);}`,
+`in vec3 d;out vec4 o;void main(){vec3 n=normalize(d),c=sky(n);
+  float s=dot(n,normalize(SUN));c+=vec3(1.,.6,.3)*pow(max(s,0.),60.)*.35;c=mix(c,vec3(1.,.90,.72),smoothstep(.9986,.9990,s));
+  float b=sin(n.x*5.+n.y*31.+sin(n.x*9.)*1.3)*sin(n.y*47.+n.z*4.);
+  c+=vec3(.22,.10,.08)*smoothstep(.25,.95,b)*smoothstep(.05,.15,n.y)*smoothstep(.55,.2,n.y);
+  o=vec4(comfort(c,n),1.);}`),
+ground:prog(`layout(location=0)in vec3 a;uniform mat4 uM;uniform float uS;out vec3 w;out float s;void main(){w=vec3(a.x*140.,0.,a.z*260.);s=uS-w.z;gl_Position=uM*vec4(w,1.);}`,
+`in vec3 w;in float s;out vec4 o;
+float band(float x,float a,float b){float f=fwidth(x)+1e-4;return smoothstep(a-f,a+f,x)-smoothstep(b-f,b+f,x);}
+void main(){
+  vec3 v=w-uEye;float dist=length(v);vec3 d=v/dist;
+  float m=mod(s,1200.),z=floor(m/300.),x=abs(w.x),fade=exp(-dist*.09);
+  vec3 c=vec3(.27,.25,.31);                                    // 路面
+  c*=1.+(hash(floor(vec2(w.x*14.,mod(s,1200.)*14.)))-.5)*.22*fade+(hash(floor(vec2(w.x*.7,m*.35)))-.5)*.07;
+  vec3 walk=mix(vec3(.50,.43,.45),vec3(.58,.45,.42),step(.5,z)*step(z,1.5));
+  float tl=max(band(fract(w.x*1.25),0.,.05),band(fract(m*1.25),0.,.05));
+  walk*=1.-.25*tl*fade;
+  vec3 yard=z<.5?vec3(.34,.36,.30):z<1.5?vec3(.42,.36,.38):z<2.5?vec3(.33,.38,.27):vec3(.44,.41,.46);
+  c=mix(c,vec3(.86,.80,.78),band(x,2.62,2.76));
+  float cs=mod(m+6.,300.);c=mix(c,vec3(.86,.80,.78),band(cs,3.,7.)*step(x,2.5)*step(.5,fract(w.x*1.1+.25)));
+  c=mix(c,vec3(.62,.56,.57),band(x,3.,3.15));
+  c=mix(c,walk,smoothstep(3.14,3.16,x));c=mix(c,yard,smoothstep(4.79,4.81,x));
+  if(z>1.5&&z<2.5&&w.x>5.6){                                    // 川
+    float r=sin(w.x*1.7+m*.6)*sin(m*1.9-w.x*.8)*.5+.5;
+    c=mix(vec3(.24,.27,.42),sky(normalize(vec3(d.x,.12+.12*r*fade,d.z))),.72);
+    if(w.x>58.)c=yard;}
+  c*=vec3(1.,.93,.95);
+  float q=length(w.xz);c=mix(c,vec3(1.,.72,.45),band(q,.42,.47));  // 立ち位置の輪
+  c=mix(c,sky(vec3(d.x,0.,d.z)),1.-exp(-pow(dist/150.,2.)));
+  o=vec4(comfort(c,d),1.);}`),
+box:prog(`layout(location=0)in vec3 a;layout(location=1)in vec3 n;layout(location=2)in vec3 ip;layout(location=3)in vec3 iz;layout(location=4)in vec3 ic;layout(location=5)in vec2 ik;
+uniform mat4 uM;uniform float uD;out vec3 w,l,N,C;flat out vec3 Z;flat out vec2 K;
+void main(){l=a*iz;w=vec3(ip.x+l.x,ip.y+l.y,l.z-(ip.z-uD));N=normalize(n/iz);C=ic;Z=iz;K=ik;gl_Position=uM*vec4(w,1.);}`,
+`in vec3 w,l,N,C;flat in vec3 Z;flat in vec2 K;out vec4 o;
+float win(vec2 g,vec2 m){vec2 f=fwidth(g)*.8+1e-4,q=abs(fract(g)-.5),e=.5-m;vec2 r=1.-smoothstep(e-f,e+f,q);return r.x*r.y;}
+void main(){
+  vec3 v=w-uEye;float dist=length(v);vec3 d=v/dist,n=normalize(N);
+  float sun=max(dot(n,normalize(SUN)),0.);
+  vec3 light=vec3(.50,.46,.60)+vec3(.62,.38,.22)*sun+vec3(.14,.13,.20)*max(n.y,0.);
+  vec3 c=C;float glow=0.;
+  bool side=abs(n.y)<.3;float W=abs(n.x)>.5?Z.z:Z.x,u=(abs(n.x)>.5?l.z:l.x)+W*.5;
+  if(K.x>.5&&K.x<3.5&&side){
+    vec2 cell=K.x<1.5?vec2(1.7,3.2):K.x<2.5?vec2(2.4,2.7):vec2(2.5,3.1);
+    float nx=max(1.,floor(W/cell.x));vec2 g=vec2(u/W*nx,l.y/cell.y);vec2 id=floor(g);
+    float far=clamp(length(fwidth(g))*1.4,0.,1.);
+    float hs=hash(id+K.y*vec2(37.,91.)+abs(n.x)*13.);
+    vec2 mg=K.x<1.5?vec2(.12,.22):vec2(.26,.27);
+    float lit=step(K.x<1.5?.52:.45,hs);
+    if(K.x>2.5&&id.y<.5){mg=vec2(.05,.12);lit=1.;}
+    float a=mix(win(g,mg),(1.-2.*mg.x)*(1.-2.*mg.y),far*far);
+    if(l.y>Z.y-.5)a=0.;
+    vec3 glass=mix(vec3(.25,.25,.38),sky(reflect(d,n)),.35);
+    vec3 warm=mix(vec3(1.,.74,.42),vec3(1.,.88,.68),hash(id.yx+K.y*7.))*(.78+.22*fract(g.y));
+    c=mix(c*light,mix(glass,warm,lit),a);
+  }else if(K.x>3.5&&K.x<4.5){c=C;}
+  else{if(K.x>4.5)light*=.8+.35*smoothstep(-.5,.5,l.y/Z.y);c=C*light;}
+  if(K.x<4.5&&K.x!=4.)c*=mix(.72,1.,smoothstep(0.,1.4,w.y));
+  c=mix(c,sky(vec3(d.x,max(d.y,0.),d.z)),1.-exp(-pow(dist/135.,2.)));
+  o=vec4(comfort(c,d),1.);}`),
+panel:prog(`layout(location=0)in vec2 a;uniform mat4 uM,uP;out vec2 t;out vec3 w;void main(){t=vec2(a.x+.5,.5-a.y);vec4 q=uP*vec4(a,0.,1.);w=q.xyz;gl_Position=uM*q;}`,
+`in vec2 t;in vec3 w;uniform sampler2D uT;uniform float uV;out vec4 o;void main(){vec4 c=texture(uT,t);vec3 r=c.a>0.?c.rgb/c.a:c.rgb;vec3 d=normalize(w-uEye);if(uV>.5)r=comfort(r,d);o=vec4(r*c.a,c.a);}`)
+};
+
+/* 形：箱・三角屋根・木の葉 */
+function mesh(tris){
+  const out=[];for(const[a,b,c]of tris){const u=b.map((x,i)=>x-a[i]),v=c.map((x,i)=>x-a[i]);let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];for(const p of[a,b,c])out.push(...p,...n)}
+  const vao=gl.createVertexArray(),ib=gl.createBuffer();gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);
+  for(const i of[0,1]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,i*12)}
+  gl.bindBuffer(gl.ARRAY_BUFFER,ib);let o=0;
+  [3,3,3,2].forEach((n,i)=>{gl.enableVertexAttribArray(i+2);gl.vertexAttribPointer(i+2,n,gl.FLOAT,false,44,o);gl.vertexAttribDivisor(i+2,1);o+=n*4});
+  return{vao,ib,n:out.length/6,data:[],count:0};
+}
+const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]],h=.5;
+const M={
+ box:mesh([...quad([-h,0,h],[h,0,h],[h,1,h],[-h,1,h]),...quad([h,0,-h],[-h,0,-h],[-h,1,-h],[h,1,-h]),...quad([h,0,h],[h,0,-h],[h,1,-h],[h,1,h]),...quad([-h,0,-h],[-h,0,h],[-h,1,h],[-h,1,-h]),...quad([-h,1,h],[h,1,h],[h,1,-h],[-h,1,-h]),...quad([-h,0,-h],[h,0,-h],[h,0,h],[-h,0,h])]),
+ roof:mesh([...quad([-h,0,h],[0,1,h],[0,1,-h],[-h,0,-h]).map(t=>t.reverse()),...quad([h,0,-h],[0,1,-h],[0,1,h],[h,0,h]).map(t=>t.reverse()),[[-h,0,h],[h,0,h],[0,1,h]],[[h,0,-h],[-h,0,-h],[0,1,-h]],...quad([-h,0,-h],[h,0,-h],[h,0,h],[-h,0,h])]),
+ leaf:mesh((()=>{const g=(1+5**.5)/2,V=[[-1,g,0],[1,g,0],[-1,-g,0],[1,-g,0],[0,-1,g],[0,1,g],[0,-1,-g],[0,1,-g],[g,0,-1],[g,0,1],[-g,0,-1],[-g,0,1]],N=p=>{const l=Math.hypot(...p)*2;return p.map(x=>x/l)},mid=(a,b)=>N(a.map((x,i)=>x+b[i]));
+  return[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]].flatMap(f=>{const[a,b,c]=f.map(i=>N(V[i])),x=mid(a,b),y=mid(b,c),z=mid(c,a);return[[a,x,z],[x,b,y],[z,y,c],[x,y,z]]})})())
+};
+const rawVao=(data,n)=>{const v=gl.createVertexArray();gl.bindVertexArray(v);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,n,gl.FLOAT,false,0,0);return v};
+const flat=rawVao([-1,0,-1,-1,0,1,1,0,1,-1,0,-1,1,0,1,1,0,-1],3),card=rawVao([-h,-h,h,-h,h,h,-h,-h,h,h,-h,h],2);
+
+/* ===== 街並み（20mごとに自動生成。300mごとに景色が変わる） ===== */
+const TOWN=['住宅街','商店街','川沿いの並木道','ビル街'],CH=20,ORIGIN=600;
+const rgb=x=>[(x>>16)/255,(x>>8&255)/255,(x&255)/255];
+const WALL=[0xe9d8c3,0xd9b9a0,0xc9c3cf,0xe3c9b4,0xb9a5a8,0xf0e4d4].map(rgb),ROOF=[0x5b4a63,0x7d4a48,0x49506e,0x6a5a55].map(rgb),SHOP=[0xe2664f,0x3f8f8a,0xe9a23f,0x8a5a94,0x4c74a8].map(rgb),OFF=[0xa79fb4,0xc2a99f,0x8d8aa8,0xb9b0b2].map(rgb),LEAF=[0x7f8a4a,0x95863f,0x6a7d50].map(rgb),PINK=[0xf2a9b4,0xeb98ab,0xf7bcc0].map(rgb);
+const POLE=rgb(0x8b8490),LAMP=rgb(0xfff0cf),WOOD=rgb(0x5d4648),STEEL=rgb(0x6a6680);
+let base=-1;
+function build(b){
+  for(const k in M)M[k].data=[];
+  const add=(m,x,y,s,w,hh,dp,c,k=0,seed=0)=>M[m].data.push(x,y,s,w,hh,dp,...c,k,seed);
+  for(let i=b-3;i<b+15;i++){
+    const abs=i*CH+ORIGIN*0,wrap=((abs%1200)+1200)%1200,z=Math.floor(wrap/300);
+    let r=((i+1000)*2654435761)>>>0;const R=()=>{r=(Math.imul(r^r>>>15,2246822519)+0x9e3779b9)>>>0;return((r^r>>>13)>>>0)/4294967296},pick=a=>a[Math.floor(R()*a.length)];
+    const s0=(i-b)*CH;
+    const tree=(x,s,pal,size)=>{const H=2.1+R()*.6;add('box',x,0,s,.24,H+.6,.24,WOOD);const c=pick(pal);add('leaf',x,H+size*.35,s,size,size*.85,size,c,5);add('leaf',x+(R()-.5)*size*.7,H+size*.75,s+(R()-.5)*size*.7,size*.72,size*.62,size*.72,pick(pal),5)};
+    // 街灯
+    add('box',3.4,0,s0+10,.1,4.6,.1,POLE);add('box',3.0,4.55,s0+10,.9,.08,.14,POLE);add('box',2.65,4.45,s0+10,.42,.1,.2,LAMP,4);
+    // 電柱と電線
+    if(z<2&&i%2===0){add('box',-3.45,0,s0+4,.26,8.2,.26,POLE);add('box',-3.45,7.3,s0+4,1.7,.1,.1,POLE);if(Math.floor(((wrap+40)%1200)/300)===z)for(const x of[-4.2,-3.45,-2.7])add('box',x,7.42,s0+24,.035,.035,40,rgb(0x3d3650));add('box',-3.2,5.6,s0+4,.45,.7,.45,STEEL)}
+    // 100mごとのゲート
+    if(((i%5)+5)%5===0&&i>0)for(const x of[-3.3,3.3])add('box',x,0,s0,.18,5.5,.18,rgb(0xf3e3d2));
+    for(const sd of[-1,1]){
+      if(z===2&&sd===1)continue;
+      for(let j=0;j<2;j++){
+        const s=s0+5+j*10;
+        if(z===0||z===2){
+          const back=z===2?5:0,w=6.5+R()*1.6,dp=7+R()*1.6,H=5.1+R()*1,x=sd*(6.3+back+w/2);
+          add('box',x,0,s,w,H,dp,pick(WALL),2,R()*50);add('roof',x,H,s,w+1,1.5+R()*.9,dp+.8,pick(ROOF));
+          if(z===0){add('box',sd*5,0,s-1.4,.16,1.15,6.6,pick(WALL));if(R()<.55)tree(sd*5.8,s+3.6,LEAF,1.5+R()*.6)}
+        }else if(z===1){
+          const w=8,H=5.6+R()*3.4,x=sd*(4.9+w/2),c=pick(SHOP);
+          add('box',x,0,s,w,H,9.7,pick(WALL),3,R()*50);add('box',sd*4.5,2.75,s,1.0,.16,8.6,c);add('box',sd*4.05,2.5,s,.08,.3,8.6,c);
+          add('box',sd*4.35,3.6,s-3.6+R()*7,.9,2.1,.18,R()<.5?c:LAMP,R()<.5?4:0);
+          if(R()<.4)add('box',sd*4.4,0,s+3,.7,1.85,1.05,pick([rgb(0xf4f0ea),rgb(0xd9503f)]),4);
+        }else{
+          const w=12+R()*4,H=14+R()*30,x=sd*(6.4+w/2);
+          add('box',x,0,s,w,H,8.8,pick(OFF),1,R()*50);add('box',x,H,s,w*.4,2,3,STEEL);
+          if(j===0)tree(sd*4.2,s0+17,LEAF,2.1);
+        }
+      }
+    }
+    if(z===1)for(let k=0;k<7;k++){const u=k/6*2-1;add('leaf',u*3.6,4.55+u*u*.7,s0+2,.3,.38,.3,k%2?rgb(0xff8a5c):rgb(0xffd9a0),4)}
+    if(z===2){
+      for(let j=0;j<3;j++)tree(-4.6,s0+3+j*6.7,PINK,2.9+R()*.8);
+      tree(4.9,s0+3,PINK,2.6);
+      for(let j=0;j<5;j++)add('box',5.5,0,s0+j*4+2,.07,1.05,.07,STEEL);for(const y of[.55,1.02])add('box',5.5,y,s0+10,.05,.06,20,STEEL);
+      for(let j=0;j<2;j++){const H=5+R()*14;add('box',66+R()*8,0,s0+5+j*10,10,H,9,pick(WALL),H>10?1:2,R()*50)}
+    }
+  }
+  for(const k in M){const m=M[k];m.count=m.data.length/11;gl.bindBuffer(gl.ARRAY_BUFFER,m.ib);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.data),gl.DYNAMIC_DRAW)}
+}
+
+/* ===== 文字パネル ===== */
+function board(w,hh){const c=document.createElement('canvas');c.width=w;c.height=hh;const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return{x:c.getContext('2d'),w,h:hh,send(){gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D)},t}}
+const hud=board(1024,400),gate=board(1024,192),FONT='"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const dist=d=>d<1000?Math.floor(d)+' m':(d/1000).toFixed(2)+' km';
+function message(){
+  if(S.hold>1.2)return'そのまま押し続けると終了します';
+  if(S.paused)return'一時停止中　1秒押し続けると再開';
+  const[x,z]=S.off;if(Math.hypot(x,z)>.55)return'立ち位置がずれています　'+(Math.abs(x)>Math.abs(z)?(x>0?'左':'右'):(z>0?'前':'後ろ'))+'へ戻ってください';
+  if(S.time>=num('goal')*60)return'目標の'+$('goal').value+'分を達成しました';
+  return S.cad?'':S.steps?'足を動かすと進みます':'その場で足踏みを始めてください';
+}
+function drawHud(){
+  const x=hud.x;x.clearRect(0,0,1024,400);x.fillStyle='rgba(43,37,68,.86)';x.beginPath();x.roundRect(0,0,1024,400,36);x.fill();
+  const cell=(l,v,px,y,size,al='left')=>{x.textAlign=al;x.fillStyle='#d3c6dc';x.font='500 30px '+FONT;x.fillText(l,px,y);x.fillStyle='#fff4e8';x.font='700 '+size+'px '+FONT;x.fillText(v,px,y+size*.98)};
+  cell('距離',dist(S.d),48,56,96);cell('時間（目標'+$('goal').value+'分）',clock(S.time),560,56,96);
+  cell('歩数',String(S.steps),48,206,52);cell('時速',(S.v*3.6).toFixed(1)+' km',250,206,52);cell('1分の歩数',S.cad?String(Math.round(S.cad)):'0',500,206,52);cell('推定消費',Math.round(S.kcal)+' kcal',750,206,52);
+  const w=det.wave,m=message();
+  if(m){x.fillStyle='#ffb27a';x.font='700 38px '+FONT;x.textAlign='center';x.fillText(m,512,352)}
+  else if(w.length>2){let mean=0;for(const p of w)mean+=p[0]/w.length;x.strokeStyle='#ffb27a';x.lineWidth=4;x.beginPath();w.forEach((p,i)=>{const X=48+i*2.6,Y=340-Math.max(-34,Math.min(34,(p[0]-mean)*700));i?x.lineTo(X,Y):x.moveTo(X,Y)});x.stroke();x.fillStyle='#fff4e8';w.forEach((p,i)=>{if(p[1]){x.beginPath();x.arc(48+i*2.6,382,6,0,7);x.fill()}});x.textAlign='right';x.fillStyle='#d3c6dc';x.font='500 30px '+FONT;x.fillText('上下動 '+(det.amp*100).toFixed(1)+' cm',976,350)}
+  if(S.hold>.1){x.fillStyle='#fff4e8';x.fillRect(0,388,1024*Math.min(1,S.hold/3),12)}
+  hud.send();
+}
+let gateAt=-1;
+function drawGate(at){gateAt=at;const x=gate.x;x.fillStyle='#fff0e0';x.fillRect(0,0,1024,192);x.fillStyle='#d9573f';x.fillRect(0,0,1024,16);x.fillRect(0,176,1024,16);x.fillStyle='#2b2544';x.textBaseline='middle';x.textAlign='left';x.font='800 108px '+FONT;x.fillText(at+' m',40,100);x.textAlign='right';x.font='700 56px '+FONT;x.fillText(TOWN[Math.floor(at%1200/300)],984,100);gate.send()}
+
+/* ===== 行列 ===== */
+const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+const rigidInv=m=>{const o=new Float32Array(16);for(let i=0;i<3;i++){for(let j=0;j<3;j++)o[i*4+j]=m[j*4+i];o[12+i]=-(m[i*4]*m[12]+m[i*4+1]*m[13]+m[i*4+2]*m[14])}o[15]=1;return o};
+const pose=(yaw,pitch,x,y,z)=>{const c=Math.cos(yaw),s=Math.sin(yaw),C=Math.cos(pitch),Q=Math.sin(pitch);return new Float32Array([c,0,-s,0,s*Q,C,c*Q,0,s*C,-Q,c*C,0,x,y,z,1])};
+const persp=(f,a,n,F)=>{const t=1/Math.tan(f/2);return new Float32Array([t/a,0,0,0,0,t,0,0,0,0,(F+n)/(n-F),-1,0,0,2*F*n/(n-F),0])};
+
+/* ===== 1視点ぶんを描く（vm：走者から見た座標→画面、eye・fwd：走者座標での目と正面） ===== */
+let hudY=1.0;
+function draw(vm,eye,fwd){
+  const lv=num('vig'),vig=lv?Math.min(1,S.v/1.2)*(lv>1?1:.8):0,wide=lv>1?.44:.62;
+  const use=p=>{gl.useProgram(p.p);gl.uniformMatrix4fv(p.u.uM,false,vm);gl.uniform3fv(p.u.uEye,eye);gl.uniform3fv(p.u.uFwd,fwd);gl.uniform1f(p.u.uVig,vig);gl.uniform1f(p.u.uWide,wide);return p.u};
+  gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);use(P.sky);gl.bindVertexArray(M.box.vao);gl.disableVertexAttribArray(0);
+  gl.enableVertexAttribArray(0);gl.bindVertexArray(skyVao);gl.drawArrays(gl.TRIANGLES,0,36);
+  gl.enable(gl.DEPTH_TEST);
+  let u=use(P.ground);gl.uniform1f(u.uS,S.d%1200+1200);gl.bindVertexArray(flat);gl.drawArrays(gl.TRIANGLES,0,6);
+  u=use(P.box);gl.uniform1f(u.uD,S.d-base*CH);
+  for(const k in M){gl.bindVertexArray(M[k].vao);gl.drawArraysInstanced(gl.TRIANGLES,0,M[k].n,M[k].count)}
+  u=use(P.panel);gl.bindVertexArray(card);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(u.uT,0);
+  gl.uniform1f(u.uV,1);gl.bindTexture(gl.TEXTURE_2D,gate.t);gl.uniformMatrix4fv(u.uP,false,new Float32Array([6.5,0,0,0,0,1.22,0,0,0,0,1,0,0,4.75,-(gateAt-S.d),1]));gl.drawArrays(gl.TRIANGLES,0,6);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.DEPTH_TEST);
+  gl.uniform1f(u.uV,0);gl.bindTexture(gl.TEXTURE_2D,hud.t);const t=-.38,W=1.12,H=W*400/1024;
+  gl.uniformMatrix4fv(u.uP,false,new Float32Array([W,0,0,0,0,H*Math.cos(t),H*Math.sin(t),0,0,0,1,0,0,hudY,-1.75,1]));gl.drawArrays(gl.TRIANGLES,0,6);
+}
+const skyVao=rawVao((()=>{const o=[],f=(a,b,c,d)=>o.push(...a,...b,...c,...a,...c,...d);for(const s of[-1,1]){f([-1,-1,s],[1,-1,s],[1,1,s],[-1,1,s]);f([s,-1,-1],[s,1,-1],[s,1,1],[s,-1,1]);f([-1,s,-1],[1,s,-1],[1,s,1],[-1,s,1])}return o})(),3);
+
+/* 毎フレームの共通処理 */
+let prev=null,hudT=-1;
+function tick(ms,y){
+  const t=ms/1000,dt=prev===null?0:Math.min(.1,Math.max(0,t-prev));prev=t;
+  if(y!==null)advance(t,dt,y);
+  const b=Math.floor(S.d/CH);if(b!==base){base=b;build(b)}
+  const g=Math.max(100,Math.ceil((S.d-6)/100)*100);if(g!==gateAt)drawGate(g);
+  if(t-hudT>.2||t<hudT){hudT=t;drawHud()}
+  return dt;
+}
+
+/* ===== 画面上のプレビュー ===== */
+let auto=false,yaw=0,pitch=-.05,drag=null,session=null;
+cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.004;pitch=Math.max(-1.3,Math.min(1.3,pitch+(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]});
+for(const n of['pointerup','pointercancel'])cv.addEventListener(n,()=>drag=null);
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function preview(ms){
+  if(session)return;
+  const y=1.6+(auto?.025*Math.sin(ms/1000*2*Math.PI*2.6):0);
+  tick(ms,y);
+  const r=Math.min(devicePixelRatio||1,1.5),w=Math.round(cv.clientWidth*r),hh=Math.round(cv.clientHeight*r);
+  if(w&&hh){if(cv.width!==w||cv.height!==hh){cv.width=w;cv.height=hh}
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,hh);gl.clear(gl.DEPTH_BUFFER_BIT);
+    hudY=1.0;const m=pose(yaw,pitch,0,still?1.6:y,0);
+    draw(mul(persp(1.25,w/hh,.05,400),rigidInv(m)),[m[12],m[13],m[14]],[-m[8],-m[9],-m[10]])}
+  requestAnimationFrame(preview);
+}
+$('auto').onclick=()=>{auto=!auto;wakeAudio();$('auto').textContent=auto?'足踏みを止める':'自動で足踏み'};
+$('zero').onclick=()=>{zero();$('result').hidden=true};
+
+/* ===== VR ===== */
+let ref=null,home=null,floor=0,held=null,fired=false;
+async function startVR(){
+  wakeAudio();$('vr').disabled=true;let s=null;
+  try{
+    s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});
+    await gl.makeXRCompatible();
+    const layer=new XRWebGLLayer(s,gl,{antialias:true});if('fixedFoveation'in layer)layer.fixedFoveation=.4;
+    s.updateRenderState({baseLayer:layer,depthNear:.05,depthFar:400});
+    try{ref=await s.requestReferenceSpace('local-floor');floor=0}catch(e){ref=await s.requestReferenceSpace('local');floor=1.6}
+    session=s;auto=false;$('auto').textContent='自動で足踏み';zero();prev=null;home=null;held=null;
+    s.addEventListener('end',ended);
+    s.addEventListener('selectstart',e=>{if(!held){held=e.inputSource;fired=false;S.hold=1e-3}});
+    s.addEventListener('selectend',e=>{if(e.inputSource===held){held=null;S.hold=0}});
+    s.addEventListener('inputsourceschange',e=>{if(held&&[...e.removed].includes(held)){held=null;S.hold=0}});
+    ref.addEventListener?.('reset',()=>{home=null;det.reset()});
+    s.requestAnimationFrame(xrFrame);
+  }catch(e){session=null;if(s)s.end().catch(()=>{});$('vr').disabled=false;$('why').textContent='VRを開始できませんでした：'+(e.message||e.name);requestAnimationFrame(preview)}
+}
+function xrFrame(ms,frame){
+  const s=frame.session;s.requestAnimationFrame(xrFrame);
+  const vp=frame.getViewerPose(ref),shown=s.visibilityState==='visible';
+  let y=null;
+  if(vp){
+    const m=vp.transform.matrix;
+    if(!home){const yw=Math.atan2(m[8],m[10]);home=pose(yw,0,m[12],-floor,m[14]);hudY=m[13]+floor-.6}
+    if(shown)y=m[13]-.10*m[5]+.08*m[9];            // うなずきの影響を除くため、首の付け根で測る
+    const q=mul(rigidInv(home),m);S.off=[q[12],q[14]];
+  }
+  const dt=tick(ms,y);
+  if(held){S.hold+=dt;
+    if(S.hold>=1&&!fired){fired=true;S.paused=!S.paused;det.reset();if(!S.paused)home=null}
+    if(S.hold>=3){held=null;S.hold=0;s.end();return}}
+  const L=s.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.clearColor(.07,.06,.12,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  if(!vp||!home)return;
+  const inv=rigidInv(home),hm=mul(inv,vp.transform.matrix),fwd=[-hm[8],-hm[9],-hm[10]];
+  for(const v of vp.views){const r=L.getViewport(v);gl.viewport(r.x,r.y,r.width,r.height);const e=mul(inv,v.transform.matrix);
+    draw(mul(v.projectionMatrix,mul(v.transform.inverse.matrix,home)),[e[12],e[13],e[14]],fwd)}
+}
+function ended(){
+  session=null;S.off=[0,0];S.hold=0;S.paused=false;S.v=0;det.reset();prev=null;
+  $('result').hidden=false;$('result').textContent=`今回の記録：${dist(S.d)}、${clock(S.time)}、${S.steps}歩、推定${Math.round(S.kcal)} kcal、上下動 平均${(lastAmp*100).toFixed(1)} cm`;
+  $('vr').disabled=false;requestAnimationFrame(preview);
+}
+let lastAmp=0;setInterval(()=>{if(det.amp)lastAmp=det.amp},500);
+$('vr').onclick=startVR;
+(async()=>{
+  let ok=false,why='';
+  if(!navigator.xr)why=isSecureContext?'今はプレビューです。VRで走るには、このページをQuest 3のブラウザーで開いてください。':'VRには https:// で始まるアドレスが必要です。';
+  else try{ok=await navigator.xr.isSessionSupported('immersive-vr');if(!ok)why='今はプレビューです。VRで走るには、このページをQuest 3のブラウザーで開いてください。'}catch(e){why='このページの置き場所ではVRの使用が許可されていません。'}
+  $('vr').disabled=!ok;$('vr').textContent=ok?'VRで走る':'VR機器が見つかりません';$('why').textContent=ok?'立つ場所と向きを決めてから押してください。':why;
+})();
+requestAnimationFrame(preview);
+</script></body></html>
