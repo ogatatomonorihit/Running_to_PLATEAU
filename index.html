@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>エアジョギング 沼津</title>
+<title>エアジョギング</title>
 <style>
 :root{color-scheme:dark;--bg:#2b2544;--ink:#fff4e8;--soft:#d3c6dc;--field:#3d3560;--go:#ffb27a;--goink:#2a1a2c}
 *{box-sizing:border-box;min-width:0}
@@ -19,6 +19,22 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 #vr{background:var(--go);color:var(--goink);font-size:20px;min-height:62px}
 #vr:disabled{background:var(--field);color:var(--soft);cursor:default;font-size:16px}
 #why{margin:8px 0 16px}
+h2{font-size:19px;margin:22px 0 8px}
+#cities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+#cities button{border:3px solid transparent}
+#areas[hidden]{display:none}
+#areas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#areas button{padding:0 0 8px;overflow:hidden;font-size:14px;line-height:1.3;display:flex;flex-direction:column;gap:6px;border:3px solid transparent}
+#areas img{width:100%;height:74px;object-fit:cover;display:block}
+[aria-pressed=true]{border-color:var(--go)!important}
+#pick{position:relative;margin:10px 0;border-radius:8px;overflow:hidden;line-height:0;background:#1f1a33}
+#pick svg{width:100%;max-height:300px;display:block}
+#pick .r{cursor:pointer}
+#routes button{display:block;text-align:left;margin-bottom:8px;border:3px solid transparent;line-height:1.45;padding:10px 12px}
+#routes small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+#pos{font-size:16px;color:var(--ink);margin:12px 0 8px}
+details{margin-top:18px}summary{cursor:pointer;font-weight:700;font-size:19px;min-height:44px;display:flex;align-items:center}
+summary:focus-visible{outline:3px solid #fff}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
 label{display:grid;grid-template-columns:8em minmax(0,1fr);align-items:center;margin-bottom:8px;font-size:15px}
 #result{background:var(--go);color:var(--goink);border-radius:8px;padding:12px 14px;margin-bottom:16px;font-weight:700}
@@ -28,12 +44,24 @@ aside .care{border-top:1px solid #5d5385;padding-top:14px;margin-top:18px}
 <div id="stage"><canvas id="c"></canvas><p>ドラッグで見回せます</p></div>
 <aside>
 <h1>エアジョギング</h1>
-<p>沼津駅から沼津港まで約2.2km。両手を振ると歩き、足踏みも加えると走ります。大きく速く動かすほど速くなります。</p>
+<p>両手を振ると歩き、足踏みも加えると走ります。大きく速く動かすほど速くなります。</p>
 <div id="result" hidden></div>
+<h2>走る場所</h2>
+<div id="cities" role="group" aria-label="街"></div>
+<div id="areas"></div>
+<div id="pick"></div>
+<div id="routes"></div>
+<p id="pos"></p>
 <button id="vr" disabled>VRを確認中…</button>
 <p id="why"></p>
-<label for="from">走り始める場所<select id="from"><option value="0">沼津駅の南口</option><option value="0.5">中間地点</option><option value="1">沼津港（駅へ向かう）</option></select></label>
-<div class="two"><button id="aw">自動で歩く</button><button id="ar">自動で走る</button><button id="zero" style="grid-column:1/-1">記録を0に戻す</button></div>
+<label for="from">最初の位置<select id="from"><option value="0">スタート地点</option><option value="0.5">中間地点</option><option value="1">ゴール地点（逆向き）</option></select></label>
+<button id="zero">最初の位置に戻して、記録を0にする</button>
+<h2>この画面で試す</h2>
+<div class="two" style="margin-bottom:0"><button id="aw">自動で歩く</button><button id="ar">自動で走る</button><button id="wv" style="grid-column:1/-1">手を振る</button></div>
+<p style="margin-top:8px">ここでの移動は、記録に残りません。</p>
+<h2>これまでに会ったレアキャラ</h2>
+<p id="met"></p>
+<details><summary>設定</summary>
 <label for="sens">足踏みの感度<select id="sens"><option value="0.028">低い（勝手に進むとき）</option><option value="0.016" selected>標準</option><option value="0.009">高い（反応しにくいとき）</option></select></label>
 <label for="arm">腕振りの感度<select id="arm"><option value="0.11">低い（勝手に進むとき）</option><option value="0.06" selected>標準</option><option value="0.035">高い（小さい振りで反応）</option></select></label>
 <label for="gain">速度の出やすさ<select id="gain"><option value="0.75">控えめ（大きく動く）</option><option value="1" selected>標準</option><option value="1.35">出やすい（小さく動く）</option></select></label>
@@ -47,13 +75,36 @@ aside .care{border-top:1px solid #5d5385;padding-top:14px;margin-top:18px}
 <label for="kg">体重（kg）<input id="kg" type="number" inputmode="decimal" min="20" max="200" value="60"></label>
 <label for="q">描画<select id="q"><option value="n" selected>標準</option><option value="l">軽い（カクつくとき）</option></select></label>
 <label for="snd">足音<select id="snd"><option value="1" selected>あり</option><option value="0">なし</option></select></label>
+</details>
 <p class="care">VR中は、トリガー（素手なら指をつまむ）を1秒押し続けると一時停止と再開、3秒で終了です。部屋の境界線を必ずオンにし、足元を片付けてから始めてください。気分が悪くなったらすぐ外してください。</p>
-<p class="care">街のデータ：「3D都市モデル（Project PLATEAU）沼津市（2023年度）」（国土交通省）を加工して作成。歩く人・走る人、レアキャラ、建物の足元の地面、川、海、空は補ったもので、実際とは異なります。</p>
+<p class="care">街のデータ：「3D都市モデル（Project PLATEAU）<span id="credit"></span>」（国土交通省）を加工して作成。航空写真のような地図も、このデータから描いたものです。歩く人・走る人、レアキャラ、建物の足元の地面、川、海、空は補ったもので、実際とは異なります。<span id="note"></span>それ以外の車線、歩道、街路樹、街灯、信号、橋の欄干と、写真のない建物の窓は補っています。</p>
 </aside>
-<script src="data/course.js"></script>
-<script src="data/walk.js"></script>
-<script src="data/people.js"></script>
-<script src="data/map.js"></script>
+<script src="data/catalog.js"></script>
+<script>
+/* ===== 地区とルートを選ぶ（選ぶと、その街のデータでページを読み直す） ===== */
+var ROUTE=null,AREA=null,CITY_=null;
+(function(){
+  const el=id=>document.getElementById(id);
+  if(typeof CATALOG==='undefined'){el('pos').textContent='data フォルダーの catalog.js が見つかりません。';return}
+  const all=[];for(const c of CATALOG)for(const a of c.areas)for(const r of a.routes)all.push([c,a,r]);
+  let id=location.hash.slice(1),saved='';try{saved=localStorage.getItem('airjog-route')||''}catch(e){}
+  const hit=all.find(x=>x[2].id===id)||all.find(x=>x[2].id===saved)||all[0];[CITY_,AREA,ROUTE]=hit;el('credit').textContent=CITY_.credit;el('note').textContent=CITY_.note;
+  const km=m=>(m/1000).toFixed(1)+' km',esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');let shown=AREA,town=CITY_;
+  function go(r){if(r.id===ROUTE.id)return;try{localStorage.setItem('airjog-route',r.id)}catch(e){}history.replaceState(null,'','#'+r.id);location.reload()}
+  function draw(){
+    el('cities').innerHTML=CATALOG.map((c,i)=>`<button data-c="${i}" aria-pressed="${c===town}">${esc(c.short)}</button>`).join('');
+    for(const b of document.querySelectorAll('#cities button'))b.onclick=()=>{town=CATALOG[+b.dataset.c];shown=town===CITY_?AREA:town.areas[0];draw();document.querySelector(`#cities [data-c="${b.dataset.c}"]`).focus()};
+    el('areas').hidden=town.areas.length<2;el('areas').innerHTML=town.areas.map(a=>`<button data-a="${esc(a.id)}" aria-pressed="${a===shown}"><img alt="" src="${a.map.src}"><span>${esc(a.name)}</span></button>`).join('');
+    const m=shown.map,X=p=>(p[0]-m.x0)/m.m,Y=p=>(p[1]-m.z0)/m.m,pt=L=>L.map(p=>X(p).toFixed(1)+','+Y(p).toFixed(1)).join(' '),u=Math.max(m.w,m.h)/620;
+    el('pick').innerHTML=`<svg viewBox="0 0 ${m.w} ${m.h}" role="img" aria-label="${esc(shown.name)}のルート地図"><image href="${m.src}" width="${m.w}" height="${m.h}"/><rect width="${m.w}" height="${m.h}" fill="#18162f" opacity=".25"/>`+shown.routes.map((r,i)=>{const on=r===ROUTE,near=shown.routes.slice(0,i).some(q=>Math.hypot(X(q.line[0])-X(r.line[0]),Y(q.line[0])-Y(r.line[0]))<42*u),a=r.line[near?Math.floor(r.line.length*.3):0];return`<g class="r" data-r="${esc(r.id)}"><polyline points="${pt(r.line)}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="${40*u}"/><polyline points="${pt(r.line)}" fill="none" stroke="#2b2544" stroke-width="${15*u}" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${pt(r.line)}" fill="none" stroke="${on?'#ff8a4a':'#fff'}" stroke-width="${9*u}" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(a)}" cy="${Y(a)}" r="${19*u}" fill="${on?'#ff8a4a':'#fff'}" stroke="#2b2544" stroke-width="${4*u}"/><text x="${X(a)}" y="${Y(a)+8*u}" text-anchor="middle" font-size="${23*u}" font-weight="700" fill="#2b2544">${i+1}</text></g>`}).join('')+'</svg>';
+    el('routes').innerHTML=shown.routes.map((r,i)=>`<button data-r="${esc(r.id)}" aria-pressed="${r===ROUTE}">${i+1}　${esc(r.name)}　${km(r.len)}<small>${esc(r.desc)}</small></button>`).join('');
+    for(const b of document.querySelectorAll('#areas button'))b.onclick=()=>{shown=town.areas.find(a=>a.id===b.dataset.a);draw()};
+    for(const b of document.querySelectorAll('#routes button,#pick .r'))b.onclick=()=>go(shown.routes.find(r=>r.id===b.dataset.r));
+  }
+  draw();const f=el('from').options;f[0].textContent=ROUTE.start;f[2].textContent=ROUTE.goal+'（逆向き）';
+  for(const s of[ROUTE.dir+'course',ROUTE.dir+'walk','people',ROUTE.dir+'map'])document.write('<script src="data/'+s+'.js"><\/script>');
+})();
+</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -120,7 +171,7 @@ class ArmSwing{
 /* ===== 走行の状態 ===== */
 if(typeof COURSE==='undefined'||typeof WALK==='undefined'||typeof PEOPLE==='undefined'||typeof MAPIMG==='undefined'){$('vr').textContent='街のデータがありません';$('why').textContent='index.html と同じ場所に data フォルダーを置いてください。';throw Error('data folder missing')}
 /* ===== 走行ルート（1mごとの中心線。行きも帰りも左側を走る） ===== */
-const RT=COURSE.path,NR=COURSE.nrm,LP=RT.length-1,LANE=3.3;
+const RT=COURSE.path,NR=COURSE.nrm,LP=RT.length-1,LANE=COURSE.lane||3.3;
 function place(d){                                   // 走行距離 → 位置と向き
   const u=((d%(2*LP))+2*LP)%(2*LP),back=u>=LP,s=back?2*LP-u:u,i=Math.min(LP-1,Math.floor(s)),f=s-i,m=(a,k)=>a[i][k]+(a[i+1][k]-a[i][k])*f,o=back?-LANE:LANE;
   const end=Math.min(u%LP,LP-u%LP);
@@ -128,9 +179,19 @@ function place(d){                                   // 走行距離 → 位置�
 }
 const det=new StepDetector();
 const arms={left:new ArmSwing(),right:new ArmSwing()},seenAt={left:-9,right:-9};
-const S={start:0,paused:false,hold:0,off:[0,0],met:{}};
+const waveSense={left:new ArmSwing(),right:new ArmSwing()};
+const S={wave:false,waveAt:-9,start:0,paused:false,hold:0,off:[0,0],met:{}};
 function resetMotion(){det.reset();arms.left.reset();arms.right.reset();S.mode='';S.cad=0;S.va=S.vh=S.run=0}
-function zero(){S.start=num('from')*LP;Object.assign(S,{d:0,v:0,vmax:0,time:0,steps:0,frac:0,kcal:0,paused:false,hold:0,vg:0,hint:'',dw:0,dr:0,sumA:0,nA:0,sumH:0,nH:0,met:{},note:null});resetMotion()}
+/* ===== 続きから走るための保存（ルートごと） ===== */
+const KEEP=['start','d','time','steps','kcal','dw','dr','vmax','met'],store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'null');localStorage.setItem(k,JSON.stringify(v))}catch(e){}return null};
+let SAVED=store('airjog-save')||{},session=null;
+function save(){SAVED=Object.assign(store('airjog-save')||{},{[ROUTE.id]:Object.assign(Object.fromEntries(KEEP.map(k=>[k,S[k]])),{len:LP})});store('airjog-save',SAVED)}
+function restore(){const s=SAVED[ROUTE.id];zero();if(s&&s.len===LP&&s.d>1){for(const k of KEEP)if(s[k]!==undefined)S[k]=s[k];S.met={...s.met}}S.from={d:S.d,time:S.time,steps:S.steps,kcal:S.kcal,dw:S.dw,dr:S.dr};S.vmax=0;showPos()}
+function showPos(){const s=SAVED[ROUTE.id],on=s&&s.len===LP&&s.d>1,p=place(on?s.start+s.d:num('from')*LP);
+  $('pos').textContent=on?`続きから：${p.back?ROUTE.goal:ROUTE.start}から ${dist(p.back?LP-p.s:p.s)} の地点（${p.back?ROUTE.start:ROUTE.goal}へ向かう途中）。ここまで ${dist(s.d)}、${clock(s.time)}`:`最初から：${p.back?ROUTE.goal:p.s>1?'中間地点':ROUTE.start}からスタート`;$('zero').hidden=!on}
+function showMet(){const m=store('airjog-met')||{},k=Object.keys(m).filter(k=>NAME[k]);$('met').textContent=k.length?k.map(x=>NAME[x]+' '+m[x]+'回').join('、'):'まだ会っていません。'}
+addEventListener('pagehide',()=>{if(session)save()});
+function zero(){S.start=num('from')*LP;Object.assign(S,{d:0,v:0,vmax:0,time:0,steps:0,frac:0,kcal:0,paused:false,hold:0,vg:0,hint:'',dw:0,dr:0,sumA:0,nA:0,sumH:0,nH:0,met:{},note:null,from:{d:0,time:0,steps:0,kcal:0,dw:0,dr:0}});resetMotion()}
 const unit=x=>Math.min(1,Math.max(0,x));
 /* 速さは無段階。
    歩きの分：手を振る速さ（振り幅×テンポ）で 0〜歩きの最高速度
@@ -140,14 +201,18 @@ function advance(t,dt,y,hands){
   S.vg+=Math.max(-dt/.6,Math.min(dt/.6,(S.mode==='run'?unit(S.run*5):0)-S.vg));
   if(S.paused){S.v=Math.max(0,S.v-3*dt);S.d+=S.v*dt;S.cad=0;S.mode='';return}
   const n=det.push(t,y,num('sens')),g=num('gain');let swings=0;
-  for(const k of['left','right'])if(hands[k]){seenAt[k]=t;if(arms[k].push(t,hands[k],num('arm')))swings++}
+  for(const k of['left','right'])if(hands[k]){
+    if(hands[k][1]>y-.08){                             // 肩より上に上げた手は「手を振る」用。歩く動きには数えない
+      seenAt[k]=-9;arms[k].reset();waveSense[k].push(t,[0,0,-hands[k][0]],.05);if(waveSense[k].active(t))S.waveAt=t;continue}
+    seenAt[k]=t;if(arms[k].push(t,hands[k],num('arm')))swings++}
+  S.wave=t-S.waveAt<.6;
   const vis=['left','right'].filter(k=>t-seenAt[k]<1.2),on=vis.filter(k=>arms[k].active(t)),swing=vis.length>0&&on.length===vis.length;
   const hc=det.cadence(t);
   S.va=swing?on.reduce((a,k)=>a+arms[k].speed(t),0)/on.length:0;
   S.vh=hc?2*det.amp/det.mean/Math.max(1,(t-det.last)/(det.mean*1.25)):0;
-  const a=vis.length?unit((S.va*g-.08)/.72):hc?.7:0,h=unit((S.vh*g-.085)/.275);
+  const a=vis.length?unit((S.va*g-.10)/1.5):hc?.7:0,h=unit((S.vh*g-.07)/.24);
   S.run=a>0?h:0;S.mode=a<=0?'':S.run>(S.mode==='run'?.02:.06)?'run':'walk';
-  S.hint=S.mode?'':h>.1?'両手も振ると進みます':!vis.length&&session?'手が見えません。ひじを曲げて前で振ってください':'';
+  S.hint=S.mode?'':h>.1?'両手も振ると進みます':!vis.length&&session&&!S.wave&&!Object.values(hands).some(p=>p[1]>y-.08)?'手が見えません。ひじを曲げて前で振ってください':'';
   const W=num('wmax')/3.6,R=Math.max(num('rmax')/3.6,W*1.2),goal=Math.min(R,W*Math.pow(a,.85)+(R-W)*S.run*Math.min(1,.35+a));
   S.cad=S.mode==='run'?hc:S.mode?on.reduce((x,k)=>x+60/arms[k].mean,0)/on.length:0;
   S.frac+=S.mode==='run'?n:S.mode?swings/on.length:0;const w=Math.floor(S.frac+1e-6);if(w){S.steps+=w;S.frac-=w;step()}
@@ -208,6 +273,7 @@ uniform mat4 uM,uW;out vec3 w,g,N;out vec2 t;out vec4 C;flat out int K;
 void main(){g=a;vec4 q=uW*vec4(a,1.);w=q.xyz;N=mat3(uW)*(n.xyz/127.);t=b;C=c;K=int(n.w+.5);gl_Position=uM*q;}`,
 `in vec3 w,g,N;in vec2 t;in vec4 C;flat in int K;uniform sampler2D uT;uniform float uMix;out vec4 o;
 float grain(vec2 p,float k){vec2 f=fwidth(p);return (hash(mod(floor(p),4096.))-.5)*k*clamp(1.4-max(f.x,f.y)*1.4,0.,1.);}
+float ln2(float x,float w,float f){return 1.-smoothstep(w,w+f*1.5,abs(x));}
 float soft(vec2 p,float k){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);i=mod(i,4096.);float v=mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);vec2 w=fwidth(p);return (v-.5)*k*clamp(1.5-max(w.x,w.y)*1.5,0.,1.);}
 void main(){
   vec3 v=w-uEye;float dist=length(v);vec3 d=v/dist,n=normalize(N);if(dot(n,v)>0.)n=-n;
@@ -218,9 +284,21 @@ void main(){
   else if(K==3){c=vec3(.30,.36,.20)*(1.+soft(g.xz*9.,.6));}
   else if(K==4){vec3 q=g*5.;float lf=soft(q.xy,.7)*abs(n.z)+soft(q.zy+7.,.7)*abs(n.x)+soft(q.xz+3.,.7)*abs(n.y);float l2=soft(q.xy*3.1,.5)*abs(n.z)+soft(q.zy*3.1,.5)*abs(n.x)+soft(q.xz*3.1,.5)*abs(n.y);c*=1.+lf+l2*exp(-dist*.05);light*=.88+.2*n.y;}
   else if(K==5){float r=sin(g.x*.9+g.z*.35)*sin(g.z*.7-g.x*.3)*exp(-dist*.02);c=mix(vec3(.20,.30,.36),sky(normalize(vec3(d.x,.16+.10*r,d.z))),.62);light=vec3(1.);}
+  else if(K==8){                                       // 壁の写真がない建物：窓を描く
+    vec2 q=t*64.,f=fract(q),i=floor(q),fw=fwidth(q);float sd=hash(floor(C.rg*255.+.5)+3.),far=clamp(1.5-max(fw.x,fw.y)*2.2,0.,1.),r=hash(i+sd*91.);bool low=i.y<.5;
+    vec2 a=low?vec2(.12,.02):vec2(mix(.16,.26,sd),.30),b=low?vec2(.88,.74):vec2(1.-mix(.16,.26,sd),.82);
+    vec2 e=smoothstep(a-fw,a+fw,f)*(1.-smoothstep(b-fw,b+fw,f));float win=e.x*e.y,has=step(low?.30:.16,r);
+    vec2 a2=a-.045,b2=b+.045;vec2 e2=smoothstep(a2-fw,a2+fw,f)*(1.-smoothstep(b2-fw,b2+fw,f));float frame=e2.x*e2.y-win;
+    c*=1.+soft(g.xz*.7+g.y*.9,.10)+grain(vec2(g.x+g.z,g.y)*9.,.05);c*=1.-.10*smoothstep(.96-fw.y,.98,f.y)*far;
+    vec3 gls=mix(vec3(.20,.25,.31),vec3(.50,.56,.64),.35+.45*fract(r*7.3))+.12*(f.y-.5);if(fract(r*3.7)>.72)gls=vec3(.80,.77,.70);if(low&&fract(r*5.1)>.6)gls=vec3(.58,.56,.55)*(.92+.08*step(.5,fract(f.y*14.)));
+    c=mix(c,vec3(.80,.79,.77),frame*has*far*.8);c=mix(c,gls,win*has*far);c=mix(c,c*.86,(1.-far)*.8);c=mix(c,gls*.5,ln2(f.x-.5,.018,fw.x)*win*has*far*.7);}
+  else if(K==9){                                       // 遊歩道の敷石
+    vec2 q=g.xz*vec2(1.7,3.4),fw=fwidth(q);q.x+=.5*mod(floor(q.y),2.);vec2 f=fract(q),i=floor(q);float far=clamp(1.4-max(fw.x,fw.y)*2.,0.,1.);
+    float j=max(1.-smoothstep(.012,.012+fw.x*1.2,min(f.x,1.-f.x)),1.-smoothstep(.024,.024+fw.y*1.2,min(f.y,1.-f.y)));
+    c*=1.+(hash(mod(i,4096.))-.5)*.13*far+grain(g.xz*60.,.10)+soft(g.xz*.6,.12);c*=1.-.28*j*far;}
   else if(K==6){c=vec3(.50,.48,.46)*(1.+soft(g.xz*.3,.14)+soft(g.xz*4.,.10));}
   c*=light;
-  if(K==1||K==2){float q=length(w.xz);c=mix(c,vec3(1.,.62,.30),smoothstep(.41,.43,q)*smoothstep(.48,.46,q));}
+  if(K==1||K==2||K==9){float q=length(w.xz);c=mix(c,vec3(1.,.62,.30),smoothstep(.41,.43,q)*smoothstep(.48,.46,q));}
   c=mix(c,sky(vec3(d.x,max(d.y,0.),d.z)),1.-exp(-pow(dist/620.,1.6)));
   o=vec4(comfort(c,d),1.);}`),
 blob:prog(`layout(location=0)in vec2 a;layout(location=1)in vec4 i;uniform mat4 uM,uW;out vec2 t;void main(){t=a*2.;gl_Position=uM*uW*vec4(i.x+a.x*i.w*2.,i.y+.03,i.z+a.y*i.w*2.,1.);}`,
@@ -314,7 +392,7 @@ const card=rawVao([-h,-h,h,-h,h,h,-h,-h,h,h,-h,h],2);
 
 /* ===== 街のデータ（PLATEAU）。形は最初に全部、画像は走っている付近だけ読む ===== */
 const CITY={mesh:[],tex:{},ready:false,pct:0};
-const script=n=>new Promise((ok,ng)=>{const e=document.createElement('script');e.src='data/'+n+'.js';e.onload=()=>{e.remove();ok()};e.onerror=()=>ng(Error(n+'.js を読み込めません'));document.head.append(e)});
+const script=n=>new Promise((ok,ng)=>{const e=document.createElement('script');e.src='data/'+ROUTE.dir+n+'.js';e.onload=()=>{e.remove();ok()};e.onerror=()=>ng(Error(n+'.js を読み込めません'));document.head.append(e)});
 const bytes=n=>{const s=COURSE_DATA[n];delete COURSE_DATA[n];const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
 async function loadCity(){
   const parts=[];for(let i=0;i<COURSE.geo;i++){await script('geo'+i);parts.push(bytes('geo'+i));CITY.pct=(i+1)/(COURSE.geo+1)*90;loading()}
@@ -386,12 +464,14 @@ function addRoad(first,dir){                           // プレイヤーと同�
   const type=runs<=walks+1?'run':walks<=back?'walk':'back',run=type!=='walk',v0=run?rnd(2.2,3.4):rnd(1.05,1.5);
   let s;if(type==='back')s=P0.s+dir*(first?rnd(30,90):rnd(80,100));else if(first)s=P0.s+dir*any([rnd(-45,-10),rnd(8,60)]);else s=P0.s+dir*(v0>pv+.15?-rnd(28,55):rnd(70,95));
   if(s<4||s>LP-4||!clear(s,true,5))return;
-  folk.push(person(run?any(['runm','runf']):any(['down','coat','elder','student','runf','runm']),{road:true,run,s,go:type==='back'?-dir:dir,v:v0,v0,lat:type==='back'?-rnd(2.4,3.6):run?rnd(1.2,1.9):4.2,R:run?1:0}));
+  folk.push(person(run?any(['runm','runf']):any(['down','coat','elder','student','runf','runm']),{road:true,run,s,go:type==='back'?-dir:dir,v:v0,v0,lat:type==='back'?-(LANE+(LANE<2?rnd(-.2,.4):rnd(-.8,.3))):run?LANE-rnd(1.4,2.1):LANE+.9,R:run?1:0}));
 }
 let rareIn=30;
 function addRare(dir){                                 // 前からやって来て、手を振ってすれ違う
   const s=P0.s+dir*rnd(42,55);if(s<6||s>LP-6)return false;const left=RARE.filter(k=>!S.met[k]),kind=any(left.length?left:RARE),run=kind==='mandarin';
-  folk.push(person(kind,{road:true,run:false,s,go:-dir,v:0,v0:run?1.9:.85,lat:1.35,R:run?.55:0}));return true}
+  folk.push(person(kind,{road:true,run:false,s,go:-dir,v:0,v0:run?1.9:.85,lat:LANE-(LANE<2?1.6:1.95),R:run?.55:0}));return true}
+function meet(p){p.met=true;S.met[p.kind]=(S.met[p.kind]||0)+1;if(session){const m=store('airjog-met')||{};m[p.kind]=(m[p.kind]||0)+1;store('airjog-met',m)}}
+const metText=()=>Object.keys(S.met).filter(k=>NAME[k]).map(k=>NAME[k]+(S.met[k]>1?'×'+S.met[k]:'')).join('、');
 const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function crowd(dt){
   for(const k in FOLK)for(const m of FOLK[k].lod)m.count=0;blobs.n=0;if(!peopleReady)return;
@@ -403,19 +483,22 @@ function crowd(dt){
   const every=num('rare');if(every&&S.v>.3&&!folk.some(p=>p.kind in NAME)&&(rareIn-=dt)<0)rareIn=addRare(dir)?every*rnd(.6,1.4):4;if(every)rareIn=Math.min(rareIn,every*1.4);
   folk=folk.filter(p=>{const a=(p.s-P0.s)*dir;return p.s>1.5&&p.s<LP-1.5&&a>-62&&a<112&&(every||!(p.kind in NAME))});
   for(const p of folk){
-    const rel=(p.s-P0.s)*dir;let v=p.v0;
+    const rel=(p.s-P0.s)*dir;let v=p.greet>0?0:p.v0;
     for(const q of folk)if(q!==p&&q.road===p.road&&q.go===p.go&&(p.road?Math.abs(q.lat-p.lat)<.7:q.side===p.side)){const g=(q.s-p.s)*p.go;if(g>0&&g<1.9)v=Math.min(v,q.v*.95)}
     p.v+=(v-p.v)*Math.min(1,dt*2);p.s+=p.go*p.v*dt;let c,a,b;
     if(p.road){                                        // プレイヤーに近づいたら横に間をあける
       let want=p.lat;if(p.go===dir&&Math.abs(rel)<9&&Math.abs(want-LANE)<1.25)want=want<LANE?LANE-1.35:LANE+.95;p.u=(p.u??want)+(want-(p.u??want))*Math.min(1,dt*1.2);
       const u=(mine>0?1:-1)*p.u;c=along(p.s,u);a=along(p.s-.6,u);b=along(p.s+.6,u);
     }else{const W=p.side>0?WALK.L:WALK.R,room=W[Math.max(0,Math.min(LP,Math.round(p.s)))][2],want=Math.min(p.lane,Math.max(.12,(room||.6)-.35))*p.go;p.off=(p.off??want)+(want-(p.off??want))*Math.min(1,dt*1.5);c=along(p.s,p.off,p.side);a=along(p.s-.7,p.off,p.side);b=along(p.s+.7,p.off,p.side)}
-    const yaw=Math.atan2(-(b[0]-a[0])*p.go,-(b[2]-a[2])*p.go),M_=FOLK[p.kind],leg=M_.rig.hip*p.h,toon=M_.toon;
+    let yaw=Math.atan2(-(b[0]-a[0])*p.go,-(b[2]-a[2])*p.go),M_=FOLK[p.kind],leg=M_.rig.hip*p.h,toon=M_.toon;
     const hz=p.R>.5&&!toon?2.65+.12*(p.v-2.6):toon?(p.R>.3?3.3:2.2):1.85+.45*(p.v-1.25),half=p.v/hz/2/leg,A=p.R>.5&&!toon?Math.min(.62,.34+.10*p.v):Math.asin(Math.min(.62,half)),f0=p.f;p.f=(p.f+dt*hz*Math.PI)%6.283185;
     const dx=c[0]-P0.x,dz=c[2]-P0.z,far=Math.hypot(dx,dz);
     let look=0;if(far<9){look=wrapA(Math.atan2(dx,dz)-yaw);look=Math.abs(look)<1.35?Math.max(-1.0,Math.min(1.0,look)):0}p.look+=(look-p.look)*Math.min(1,dt*3);
-    const rare=p.kind in NAME;p.wave+=((rare&&far<22?1:0)-p.wave)*Math.min(1,dt*4);
-    if(rare&&far<15&&!p.met){p.met=true;S.met[p.kind]=(S.met[p.kind]||0)+1;S.note={text:'レアキャラ「'+NAME[p.kind]+'」に会いました',until:performance.now()+5000};chime()}
+    const rare=p.kind in NAME;
+    if(rare&&S.wave&&far<30&&!(p.greet>-6)){p.greet=4.5;S.note={text:'「'+NAME[p.kind]+'」が手を振り返してくれました',until:performance.now()+5000};chime();if(!p.met)meet(p)}
+    if(p.greet>-6)p.greet-=dt;const hi=p.greet>0;if(hi){p.v+=(0-p.v)*Math.min(1,dt*5);c[1]+=.13*Math.abs(Math.sin(p.greet*7))}
+    p.turn=(p.turn||0)+((hi?1:0)-(p.turn||0))*Math.min(1,dt*4);if(p.turn>.01)yaw+=wrapA(Math.atan2(dx,dz)-yaw)*p.turn;p.wave+=((hi?1:0)-p.wave)*Math.min(1,dt*6);
+    if(rare&&far<20&&!p.met){meet(p);S.note={text:'「'+NAME[p.kind]+'」です。手を上げて振ってみましょう',until:performance.now()+6000};chime()}
     if(p.run&&far<9&&Math.floor(p.f/Math.PI)!==Math.floor(f0/Math.PI))footfall((dx*Math.cos(P0.yaw)-dz*Math.sin(P0.yaw))/Math.max(1,far),far);
     const lite=$('q').value==='l',lod=far<(lite?4:8)?0:far<(lite?14:26)?1:2,m=M_.lod[rare&&lod===2?1:lod];if(m.count>=MAXI)continue;
     m.data.set([c[0],c[1],c[2],yaw,p.f,A,p.h,p.R,...p.top,p.look,...p.bot,p.wave,...p.hair,p.tone,...p.acc,p.seed],m.count++*24);
@@ -427,7 +510,7 @@ function crowd(dt){
 /* ===== 文字パネル/* ===== 文字パネル ===== */
 function board(w,hh){const c=document.createElement('canvas');c.width=w;c.height=hh;const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   return{x:c.getContext('2d'),w,h:hh,send(){gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D)},t}}
-const hud=board(1024,400),FONT='"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
+const HH=470,hud=board(1024,HH),FONT='"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif';
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const dist=d=>d<1000?Math.floor(d)+' m':(d/1000).toFixed(2)+' km';
 function message(){
@@ -435,37 +518,39 @@ function message(){
   if(S.paused)return'一時停止中　1秒押し続けると再開';
   const[x,z]=S.off;if(Math.hypot(x,z)>.55)return'立ち位置がずれています　'+(Math.abs(x)>Math.abs(z)?(x>0?'左':'右'):(z>0?'前':'後ろ'))+'へ戻ってください';
   if(S.note&&S.note.until>performance.now())return S.note.text;
-  if(S.time>=num('goal')*60&&S.time<num('goal')*60+8)return'目標の'+$('goal').value+'分を達成しました';
-  if(P0.fade>0)return P0.back?'沼津駅に着きました。折り返します':'沼津港に着きました。折り返します';
+  const ts=S.time-S.from.time;if(ts>=num('goal')*60&&ts<num('goal')*60+8)return'目標の'+$('goal').value+'分を達成しました';
+  if(P0.fade>0)return ROUTE.loop?'一周しました。逆回りで続けます':(P0.back?ROUTE.start:ROUTE.goal)+'に着きました。折り返します';
   return S.mode?'':S.hint||(S.steps?'両手を振ると歩きます':'両手を振ると歩き、足踏みも加えると走ります');
 }
 function drawHud(){
-  const x=hud.x;x.clearRect(0,0,1024,400);x.fillStyle='rgba(43,37,68,.95)';x.beginPath();x.roundRect(0,0,1024,400,36);x.fill();
+  const x=hud.x;x.clearRect(0,0,1024,HH);x.fillStyle='rgba(43,37,68,.95)';x.beginPath();x.roundRect(0,0,1024,HH,36);x.fill();
   const cell=(l,v,px,y,size,al='left')=>{x.textAlign=al;x.fillStyle='#d3c6dc';x.font='500 30px '+FONT;x.fillText(l,px,y);x.fillStyle='#fff4e8';x.font='700 '+size+'px '+FONT;x.fillText(v,px,y+size*.98)};
-  cell('距離',dist(S.d),48,56,96);cell('時間（目標'+$('goal').value+'分）',clock(S.time),560,56,96);
-  cell('歩数',String(S.steps),48,206,52);cell(S.mode==='run'?'時速・走り':S.mode==='walk'?'時速・歩き':'時速',(S.v*3.6).toFixed(1)+' km',250,206,52);cell('1分の歩数',S.cad?String(Math.round(S.cad)):'0',500,206,52);cell(P0.back?'駅まであと':'港まであと',dist(P0.left),750,206,52);
+  cell('距離',dist(S.d),48,56,96);cell('時間（今回 '+clock(S.time-S.from.time)+' / 目標'+$('goal').value+'分）',clock(S.time),560,56,96);
+  cell('歩数',String(S.steps),48,206,52);cell(S.mode==='run'?'時速・走り':S.mode==='walk'?'時速・歩き':'時速',(S.v*3.6).toFixed(1)+' km',250,206,52);cell('1分の歩数',S.cad?String(Math.round(S.cad)):'0',500,206,52);cell((P0.back?ROUTE.start:ROUTE.goal)+'まで',dist(P0.left),750,206,52);
   const m=message();
   if(m){x.fillStyle='#ffb27a';x.font='700 38px '+FONT;x.textAlign='center';x.fillText(m,512,352)}
   else{                                                // 速度計：歩きの最高速度に目印
     const W=num('wmax'),R=Math.max(num('rmax'),W*1.2),X=48,L=928,k=S.v*3.6/R,w=W/R;x.fillStyle='#4a4170';x.beginPath();x.roundRect(X,318,L,26,13);x.fill();
     if(k>.01){x.fillStyle='#8fd0c8';x.beginPath();x.roundRect(X,318,Math.max(26,L*Math.min(k,w)),26,13);x.fill();if(k>w){x.fillStyle='#ffb27a';x.fillRect(X+L*w,318,L*(Math.min(1,k)-w),26)}}
     x.fillStyle='#fff4e8';x.fillRect(X+L*w-2,310,4,42);x.font='500 28px '+FONT;x.textAlign='center';x.fillStyle='#d3c6dc';x.fillText('歩き '+W,X+L*w/2,374);x.fillText('走り '+num('rmax'),X+L*(1+w)/2,374)}
-  if(S.hold>.1){x.fillStyle='#fff4e8';x.fillRect(0,388,1024*Math.min(1,S.hold/3),12)}
+  {const s=metText();x.textAlign='left';x.fillStyle='#d3c6dc';x.font='500 30px '+FONT;x.fillText('会ったレアキャラ',48,434);x.fillStyle=s?'#fff4e8':'#9d90b8';let z=32;x.font='700 32px '+FONT;while(z>18&&x.measureText(s).width>655){z--;x.font='700 '+z+'px '+FONT}x.fillText(s||'まだいません',312,434)}
+  if(S.hold>.1){x.fillStyle='#fff4e8';x.fillRect(0,HH-12,1024*Math.min(1,S.hold/3),12)}
   hud.send();
 }
 /* ===== 上空から見た地図（街のデータを真上から描いたもの） ===== */
-const MAP={b:board(330,1040),yaw:0,pitch:0,at:[0,1.6,0],ready:false,t:-9,base:document.createElement('canvas')};
+const MW=Math.min(560,Math.round(330*Math.max(1,MAPIMG.w/MAPIMG.h/.33))),MH=Math.min(1040,Math.round(MW*MAPIMG.h/MAPIMG.w)+64);
+const MAP={b:board(MW,MH),yaw:0,pitch:0,at:[0,1.6,0],ready:false,t:-9,base:document.createElement('canvas')};
 {const im=new Image();im.onload=()=>{
-  const W=330,H=1040,top=64,c=MAP.base,x=c.getContext('2d');c.width=W;c.height=H;const k=(H-top)/MAPIMG.h,ox=(W-MAPIMG.w*k)/2;MAP.p=(X,Z)=>[ox+(X-MAPIMG.x0)/MAPIMG.m*k,top+(Z-MAPIMG.z0)/MAPIMG.m*k];
+  const W=MW,H=MH,top=64,c=MAP.base,x=c.getContext('2d');c.width=W;c.height=H;const k=Math.min((H-top)/MAPIMG.h,W/MAPIMG.w),ox=(W-MAPIMG.w*k)/2;MAP.p=(X,Z)=>[ox+(X-MAPIMG.x0)/MAPIMG.m*k,top+(Z-MAPIMG.z0)/MAPIMG.m*k];
   x.beginPath();x.roundRect(0,0,W,H,22);x.clip();x.fillStyle='#2b2544';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';x.drawImage(im,ox,top,MAPIMG.w*k,MAPIMG.h*k);x.fillStyle='rgba(24,22,48,.22)';x.fillRect(0,top,W,H);
   const line=(w,s)=>{x.lineWidth=w;x.strokeStyle=s;x.lineJoin=x.lineCap='round';x.beginPath();RT.forEach((p,i)=>i?x.lineTo(...MAP.p(p[0],p[2])):x.moveTo(...MAP.p(p[0],p[2])));x.stroke()};line(15,'rgba(30,24,50,.85)');line(9,'#ffffff');
   const tag=(t,X,Y,al,bg='#2b2544',fg='#fff')=>{x.font='700 25px '+FONT;const w=x.measureText(t).width+18,l=al==='left'?X:X-w;x.fillStyle=bg;x.beginPath();x.roundRect(l,Y-18,w,36,8);x.fill();x.fillStyle=fg;x.textAlign='left';x.textBaseline='middle';x.fillText(t,l+9,Y+2)};
-  const A=MAP.p(RT[0][0],RT[0][2]),B=MAP.p(RT[LP][0],RT[LP][2]);tag('沼津駅',A[0]-16,A[1]-26,'right');tag('沼津港',B[0]+16,B[1]+6,'left');
-  for(const m of[1000,2000]){const q=RT[m],P=MAP.p(q[0],q[2]);x.fillStyle='#2b2544';x.beginPath();x.arc(P[0],P[1],7,0,7);x.fill();tag(m/1000+' km',P[0]-16,P[1],'right','rgba(43,37,68,.85)')}
-  x.save();x.font='500 22px '+FONT;x.fillStyle='rgba(235,245,255,.9)';x.textAlign='center';const K=MAP.p(105,150);x.translate(...K);x.rotate(1.35);x.fillText('狩野川',0,0);x.restore();
+  const A=MAP.p(RT[0][0],RT[0][2]),B=MAP.p(RT[LP][0],RT[LP][2]);const pl=(t,p)=>{x.font='700 25px '+FONT;const w=x.measureText(t).width+18,l=Math.max(4,Math.min(W-w-4,p[0]-w/2)),up=p[1]>top+60;tag(t,l,p[1]+(up?-34:34),'left')};pl(ROUTE.start,A);if(!ROUTE.loop)pl(ROUTE.goal,B);
+  for(const m of[1000,2000,3000]){if(m>LP-120)continue;const q=RT[m],P=MAP.p(q[0],q[2]);x.fillStyle='#2b2544';x.beginPath();x.arc(P[0],P[1],7,0,7);x.fill();tag(m/1000+' km',Math.max(P[0]-16,96),P[1],'right','rgba(43,37,68,.85)')}
+  x.save();x.font='500 22px '+FONT;x.fillStyle='rgba(235,245,255,.9)';x.textAlign='center';for(const[t,X,Z,a]of MAPIMG.labels||[['狩野川',105,150,1.35]]){x.save();x.translate(...MAP.p(X,Z));x.rotate(a);x.fillText(t,0,0);x.restore()}x.restore();
   MAP.ready=true};im.src=MAPIMG.src}
 function drawMap(){
-  const x=MAP.b.x;x.clearRect(0,0,330,1040);x.drawImage(MAP.base,0,0);x.textBaseline='middle';x.textAlign='left';x.font='500 24px '+FONT;x.fillStyle='#d3c6dc';x.fillText(P0.back?'駅まで':'港まで',18,34);x.textAlign='right';x.font='700 38px '+FONT;x.fillStyle='#fff4e8';x.fillText(dist(P0.left),312,34);
+  const x=MAP.b.x;x.clearRect(0,0,MW,MH);x.drawImage(MAP.base,0,0);x.textBaseline='middle';x.textAlign='left';x.font='500 24px '+FONT;x.fillStyle='#d3c6dc';x.fillText('ゴールまで',18,34);x.textAlign='right';x.font='700 38px '+FONT;x.fillStyle='#fff4e8';x.fillText(dist(P0.left),MW-18,34);
   const s0=P0.back?LP:0,n=Math.abs(P0.s-s0);x.lineWidth=9;x.lineCap=x.lineJoin='round';x.strokeStyle='#ff8a4a';x.beginPath();for(let d=0;d<=n;d+=4){const q=RT[Math.round(s0+(P0.back?-d:d))];d?x.lineTo(...MAP.p(q[0],q[2])):x.moveTo(...MAP.p(q[0],q[2]))}x.stroke();
   for(const p of folk)if(p.road&&p.go===(P0.back?-1:1)){const q=RT[Math.max(0,Math.min(LP,Math.round(p.s)))],P=MAP.p(q[0],q[2]);x.fillStyle='#57b6ff';x.beginPath();x.arc(P[0],P[1],5,0,7);x.fill()}
   const P=MAP.p(P0.x,P0.z);x.save();x.translate(P[0],P[1]);x.fillStyle='rgba(255,90,60,.28)';x.beginPath();x.arc(0,0,26,0,7);x.fill();x.rotate(-P0.yaw);x.scale(1.45,1.45);x.fillStyle='#ff3b24';x.strokeStyle='#fff';x.lineWidth=5;x.lineJoin='round';x.beginPath();x.moveTo(0,-19);x.lineTo(14,14);x.lineTo(0,6);x.lineTo(-14,14);x.closePath();x.stroke();x.fill();x.restore();
@@ -509,10 +594,10 @@ function draw(vm,eye,fwd){
   if(blobs.n){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);u=use(P.blob);gl.uniformMatrix4fv(u.uW,false,W0);gl.bindVertexArray(blobs.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,6,blobs.n);gl.depthMask(true)}
   u=use(P.panel);gl.bindVertexArray(card);gl.uniform1i(u.uT,0);
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.DEPTH_TEST);
-  gl.uniform1f(u.uV,0);gl.bindTexture(gl.TEXTURE_2D,hud.t);const t=-.38,W=1.12,H=W*400/1024;
+  gl.uniform1f(u.uV,0);gl.bindTexture(gl.TEXTURE_2D,hud.t);const t=-.38,W=1.12,H=W*HH/1024;
   gl.uniformMatrix4fv(u.uP,false,new Float32Array([W,0,0,0,0,H*Math.cos(t),H*Math.sin(t),0,0,0,1,0,0,hudY,-1.75,1]));gl.drawArrays(gl.TRIANGLES,0,6);
   const sd=num('map');if(sd&&MAP.ready){                 // 上空から見た地図：視界の端に、少し遅れてついてくる
-    const c=pose(MAP.yaw,MAP.pitch,MAP.at[0],MAP.at[1],MAP.at[2]),q=pose(-sd*.50,0,sd*.78,.04,-1.40),k=mul(c,q),H=.66,W=H*MAP.b.w/MAP.b.h;for(let i=0;i<4;i++){k[i]*=W;k[4+i]*=H}
+    const c=pose(MAP.yaw,MAP.pitch,MAP.at[0],MAP.at[1],MAP.at[2]),q=pose(-sd*.50,0,sd*.78,.04,-1.40),k=mul(c,q),H=.66*MAP.b.h/1040,W=.66*MAP.b.w/1040;for(let i=0;i<4;i++){k[i]*=W;k[4+i]*=H}
     gl.bindTexture(gl.TEXTURE_2D,MAP.b.t);gl.uniformMatrix4fv(u.uP,false,k);gl.drawArrays(gl.TRIANGLES,0,6)}
 }
 const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([200,195,190,255]));gl.generateMipmap(gl.TEXTURE_2D);
@@ -523,14 +608,14 @@ let prev=null,hudT=-1;
 function tick(ms,y,hands={}){
   const t=ms/1000,dt=prev===null?0:Math.min(.1,Math.max(0,t-prev));prev=t;
   if(y!==null)advance(t,dt,y,hands);
-  world();crowd(dt);if(CITY.ready)stream(P0,dt,!session&&CITY.pct<100);
+  world();crowd(dt);if(session&&t-(tick.s||0)>3||t<(tick.s||0)){tick.s=t;if(session)save()}if(CITY.ready)stream(P0,dt,!session&&CITY.pct<100);
   if(t-hudT>.2||t<hudT){hudT=t;drawHud()}
   else if(MAP.ready&&num('map')&&(t-MAP.t>1||t<MAP.t)){MAP.t=t;drawMap()}
   return dt;
 }
 
 /* ===== 画面上のプレビュー ===== */
-let auto='',yaw=0,pitch=-.05,drag=null,session=null;
+let auto='',yaw=0,pitch=-.05,drag=null;
 cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)});
 cv.addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.004;pitch=Math.max(-1.3,Math.min(1.3,pitch+(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]});
 for(const n of['pointerup','pointercancel'])cv.addEventListener(n,()=>drag=null);
@@ -538,7 +623,7 @@ const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 function preview(ms){
   if(session)return;
   const T=ms/1000*2*Math.PI,run=auto==='run',y=1.6+(run?.025*Math.sin(T*2.6):0),f=run?1.3:.92,a=auto?(run?.17:.19)*Math.sin(T*f):0;
-  tick(ms,y,{left:[-.2,1.1,-.25-a],right:[.2,1.1,-.25+a]});
+  tick(ms,y,{left:[-.2,1.1,-.25-a],right:performance.now()<wvUntil?[.3+.13*Math.sin(ms/1000*9),1.7,-.3]:[.2,1.1,-.25+a]});
   const r=Math.min(devicePixelRatio||1,1.5),w=Math.round(cv.clientWidth*r),hh=Math.round(cv.clientHeight*r);
   if(w&&hh){if(cv.width!==w||cv.height!==hh){cv.width=w;cv.height=hh}
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,hh);gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -546,10 +631,12 @@ function preview(ms){
     draw(mul(persp(1.25,w/hh,.1,3000),rigidInv(m)),[m[12],m[13],m[14]],[-m[8],-m[9],-m[10]])}
   requestAnimationFrame(preview);
 }
-function setAuto(m){auto=m;$('aw').textContent=m==='walk'?'止まる':'自動で歩く';$('ar').textContent=m==='run'?'止まる':'自動で走る'}
+function setAuto(m){if(auto&&!m)setTimeout(()=>{if(!session&&!auto)restore()});auto=m;$('aw').textContent=m==='walk'?'止まる':'自動で歩く';$('ar').textContent=m==='run'?'止まる':'自動で走る'}
+$('wv').onclick=()=>{wakeAudio();wvUntil=performance.now()+3000};
+let wvUntil=0;
 $('aw').onclick=()=>{wakeAudio();setAuto(auto==='walk'?'':'walk')};$('ar').onclick=()=>{wakeAudio();setAuto(auto==='run'?'':'run')};
-$('from').addEventListener('change',()=>zero());
-$('zero').onclick=()=>{zero();$('result').hidden=true};
+$('from').addEventListener('change',()=>{if(!SAVED[ROUTE.id]||!(SAVED[ROUTE.id].d>1))restore()});
+$('zero').onclick=()=>{delete SAVED[ROUTE.id];store('airjog-save',SAVED);setAuto('');restore();$('result').hidden=true};
 
 /* ===== VR ===== */
 const FR={n:0,t:0,slow:0};let ref=null,home=null,floor=0,held=null,fired=false;
@@ -561,7 +648,7 @@ async function startVR(){
     const layer=new XRWebGLLayer(s,gl,{antialias:true,framebufferScaleFactor:$('q').value==='l'?.8:1});if('fixedFoveation'in layer)layer.fixedFoveation=.4;
     s.updateRenderState({baseLayer:layer,depthNear:.1,depthFar:3000});
     try{ref=await s.requestReferenceSpace('local-floor');floor=0}catch(e){ref=await s.requestReferenceSpace('local');floor=1.6}
-    session=s;setAuto('');zero();FR.n=FR.t=FR.slow=0;prev=null;home=null;held=null;
+    session=s;setAuto('');restore();FR.n=FR.t=FR.slow=0;prev=null;home=null;held=null;
     s.addEventListener('end',ended);
     s.addEventListener('selectstart',e=>{if(!held){held=e.inputSource;fired=false;S.hold=1e-3}});
     s.addEventListener('selectend',e=>{if(e.inputSource===held){held=null;S.hold=0}});
@@ -594,13 +681,13 @@ function xrFrame(ms,frame){
     draw(mul(v.projectionMatrix,mul(v.transform.inverse.matrix,home)),[e[12],e[13],e[14]],fwd)}
 }
 function ended(){
-  session=null;S.off=[0,0];S.hold=0;S.paused=false;S.v=0;S.vg=0;resetMotion();prev=null;
-  $('result').hidden=false;$('result').textContent=`今回の記録：${dist(S.d)}（歩き${dist(S.dw)}、走り${dist(S.dr)}）、${clock(S.time)}、${S.steps}歩、推定${Math.round(S.kcal)} kcal。平均 時速${S.time?(S.d/S.time*3.6).toFixed(1):0} km、最高 時速${(S.vmax*3.6).toFixed(1)} km。手の速さ 平均${S.nA?(S.sumA/S.nA).toFixed(2):'－'}、頭の速さ 平均${S.nH?(S.sumH/S.nH).toFixed(2):'－'} m/秒。${Object.keys(S.met).length?'会えたレアキャラ：'+Object.keys(S.met).map(k=>NAME[k]).join('、')+'。':''}映像 毎秒${FR.t?Math.round(FR.n/FR.t):0}コマ、遅れ${FR.n?(FR.slow/FR.n*100).toFixed(1):0}%`;
-  $('vr').disabled=false;requestAnimationFrame(preview);
+  save();session=null;S.off=[0,0];S.hold=0;S.paused=false;S.v=0;S.vg=0;resetMotion();prev=null;const f=S.from,n=k=>S[k]-f[k];
+  $('result').hidden=false;$('result').textContent=`今回：${dist(n('d'))}（歩き${dist(n('dw'))}、走り${dist(n('dr'))}）、${clock(n('time'))}、${n('steps')}歩、推定${Math.round(n('kcal'))} kcal。平均 時速${n('time')>1?(n('d')/n('time')*3.6).toFixed(1):0} km、最高 時速${(S.vmax*3.6).toFixed(1)} km。手の速さ 平均${S.nA?(S.sumA/S.nA).toFixed(2):'－'}、頭の速さ 平均${S.nH?(S.sumH/S.nH).toFixed(2):'－'} m/秒。${Object.keys(S.met).length?'会ったレアキャラ：'+metText()+'。':''}映像 毎秒${FR.t?Math.round(FR.n/FR.t):0}コマ、遅れ${FR.n?(FR.slow/FR.n*100).toFixed(1):0}%`;
+  showPos();showMet();$('vr').disabled=false;loading();requestAnimationFrame(preview);
 }
 $('vr').onclick=startVR;
 let vrOK=null;
-function loading(){const b=$('vr');if(CITY.pct<100){b.disabled=true;b.textContent='街を読み込み中 '+Math.floor(CITY.pct)+'%'}else if(vrOK!==null){b.disabled=!vrOK;b.textContent=vrOK?'VRで走る':'VR機器が見つかりません'}}
+function loading(){const b=$('vr');if(CITY.pct<100){b.disabled=true;b.textContent='街を読み込み中 '+Math.floor(CITY.pct)+'%'}else if(vrOK!==null){b.disabled=!vrOK;b.textContent=vrOK?(SAVED[ROUTE.id]?.d>1?'続きからVRで走る':'VRで走る'):'VR機器が見つかりません'}}
 loading();loadCity().catch(e=>{$('vr').textContent='読み込めませんでした';$('why').textContent=e.message+'。data フォルダーの中身がすべて置かれているか確認してください。'});
 (async()=>{
   let ok=false,why='';
@@ -608,5 +695,5 @@ loading();loadCity().catch(e=>{$('vr').textContent='読み込めませんでし�
   else try{ok=await navigator.xr.isSessionSupported('immersive-vr');if(!ok)why='今はプレビューです。VRで走るには、このページをQuest 3のブラウザーで開いてください。'}catch(e){why='このページの置き場所ではVRの使用が許可されていません。'}
   vrOK=ok;loading();$('why').textContent=ok?'立つ場所と向きを決めてから押してください。':why;
 })();
-zero();requestAnimationFrame(preview);
+restore();showMet();requestAnimationFrame(preview);
 </script></body></html>
